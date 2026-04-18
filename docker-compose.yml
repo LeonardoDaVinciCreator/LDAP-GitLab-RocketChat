@@ -1,0 +1,96 @@
+services:
+  openldap:
+    image: osixia/openldap:latest
+    container_name: dz-ldap
+    ports:
+      - "389:389"
+    environment:
+      - LDAP_DOMAIN=example.org
+      - LDAP_ADMIN_PASSWORD=adminpassword
+    networks:
+      - my-network
+    volumes:
+      - openldap_data:/var/lib/ldap
+
+  phpldapadmin:
+    image: osixia/phpldapadmin:latest
+    container_name: dz-ldap-ui
+    environment:
+      - PHPLDAPADMIN_LDAP_HOSTS=dz-ldap
+      - PHPLDAPADMIN_HTTPS=false
+      - PHPLDAPADMIN_DEFAULT_DN=cn=admin,dc=example,dc=org
+    ports:
+      - "8080:80"
+    networks:
+      - my-network
+    depends_on:
+      - openldap
+  gitlab:
+    image: gitlab/gitlab-ce:latest 
+    container_name: dz-gitlab
+    restart: always
+    hostname: 'gitlab.local'
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url "http://localhost:8929"
+        gitlab_rails['ldap_enabled'] = true
+        gitlab_rails['ldap_servers'] = {
+          "main" => {
+            "label" => "LDAP",
+            "host" => "dz-ldap",
+            "port" => 389,
+            "uid" => "uid", 
+            "encryption" => "plain",
+            "bind_dn" => "cn=admin,dc=example,dc=org",
+            "password" => "adminpassword",
+            "base" => "dc=example,dc=org",
+            "user_filter" => ""
+          }
+        }
+    ports:
+      - '8929:8929'
+      - '2222:22'
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+    networks:
+      - my-network
+    depends_on:
+      - openldap
+  mongodb:
+    image: mongo:8
+    container_name: dz-mongodb
+    environment:
+      - MONGODB_REPLICA_SET_MODE=primary
+      - ALLOW_EMPTY_PASSWORD=yes
+    networks:
+      - my-network
+    volumes:
+      - mongodb_data:/data/db
+
+  rocketchat: #antennae reporter tainted penalize dumping
+    image: registry.rocket.chat/rocketchat/rocket.chat:latest
+    container_name: dz-rocketchat
+    environment:
+      - PORT=3000
+      - ROOT_URL=http://localhost:3002
+      - MONGO_URL=mongodb://dz-mongodb:27017/rocketchat
+      - MONGO_OPLOG_URL=mongodb://dz-mongodb:27017/local
+    ports:
+      - "3002:3000"
+    depends_on:
+      - mongodb
+    networks:
+      - my-network
+    
+networks:
+  my-network:
+    driver: bridge
+
+volumes:
+  openldap_data:
+  gitlab_config: 
+  gitlab_logs:
+  gitlab_data:
+  mongodb_data:
